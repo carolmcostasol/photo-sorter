@@ -6,7 +6,32 @@ import numpy as np
 people_dir = Path("people")
 image_extensions = {".jpg", ".jpeg", ".png"}
 
-_detector = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+model_path = Path("models/face_detection_yunet_2023mar.onnx")
+max_side = 1280
+
+if not model_path.exists():
+	raise FileNotFoundError(
+		f"Missing {model_path}. See the README for the download command."
+	)
+_detector = cv2.FaceDetectorYN.create(
+	str(model_path), "", (320,320), 0.7, 0.3, 5000
+)
+
+#scalling big photos down so detection is fast
+def _shrink(image):
+	height, width = image.shape[:2]
+	scale =max_side / max(height,width)
+	if scale < 1:
+		image = cv2.resize(
+			image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA
+		)
+	return image
+
+def detect_faces(image):
+	height, width = image.shape[:2]
+	_detector.setInputSize((width, height))
+	_, faces = _detector.detect(image)
+	return [] if faces is None else faces
 
 def clean_name(raw):
 	name = "".join(c for c in raw if c.isalpha() or c in " -'").strip()
@@ -17,9 +42,7 @@ def count_faces(data):
 	image = cv2.imdecode(array, cv2.IMREAD_COLOR)
 	if image is None:
 		return None
-	gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-	faces = _detector.detectMultiScale(gray, scaleFactor = 1.1, minNeighbors = 5, minSize = (60,60))
-	return len(faces)
+	return len(detect_faces(_shrink(image)))
 
 def add_photo(name, filename, data):
 	faces = count_faces(data)
