@@ -1,3 +1,6 @@
+import io
+import zipfile
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -8,6 +11,12 @@ image_extensions = {".jpg", ".jpeg", ".png"}
 
 model_path = Path("models/face_detection_yunet_2023mar.onnx")
 max_side = 1280
+recognizer_path = Path("models/face_recognition_sface_2021dec.onnx")
+match_threshold = 0.363
+output_dir = Path("output")
+unmatched_folder = "unmatched"
+no_faces_folder = "no_faces"
+unreadable_folder = "unreadable"
 
 if not model_path.exists():
 	raise FileNotFoundError(
@@ -16,6 +25,12 @@ if not model_path.exists():
 _detector = cv2.FaceDetectorYN.create(
 	str(model_path), "", (320,320), 0.7, 0.3, 5000
 )
+
+if not recognizer_path.exists():
+	raise FileNotFoundError(
+        	f"Missing {recognizer_path}. See the README for the download command."
+    	)
+_recognizer = cv2.FaceRecognizerSF.create(str(recognizer_path), "")
 
 #scalling big photos down so detection is fast
 def _shrink(image):
@@ -37,12 +52,18 @@ def clean_name(raw):
 	name = "".join(c for c in raw if c.isalpha() or c in " -'").strip()
 	return " ".join(name.split())
 
+def decode_image(data):
+    	"""Turn uploaded bytes into a shrunk image, or None if unreadable."""
+    	array = np.frombuffer(data, dtype=np.uint8)
+    	image = cv2.imdecode(array, cv2.IMREAD_COLOR)
+    	return None if image is None else _shrink(image)
+
+
 def count_faces(data):
-	array = np.frombuffer(data, dtype=np.uint8)
-	image = cv2.imdecode(array, cv2.IMREAD_COLOR)
-	if image is None:
-		return None
-	return len(detect_faces(_shrink(image)))
+    	image = decode_image(data)
+    	if image is None:
+        	return None
+    	return len(detect_faces(image))
 
 def add_photo(name, filename, data):
 	faces = count_faces(data)
@@ -67,3 +88,102 @@ def list_people():
     		if d.is_dir():
         		result[d.name] = len(list(d.iterdir()))
 	return result
+
+def read_image(path):
+    	"""Open an image file and shrink it. Returns None if unreadable."""
+    	image = cv2.imread(str(path))
+    	return None if image is None else _shrink(image)
+
+
+def face_embeddings(image):
+    	"""Return one embedding for every face found in the image."""
+    	embeddings = []
+    	for face in detect_faces(image):
+        	aligned = _recognizer.alignCrop(image, face)
+        	embeddings.append(_recognizer.feature(aligned))
+    	return embeddings
+
+
+def load_known_people():
+    	"""Return {name: [embedding, ...]} built from the photos in people/."""
+    	known = {}
+    	if not people_dir.exists():
+        	return known
+    	for person in sorted(people_dir.iterdir()):
+        	if not person.is_dir():
+            		continue
+        	embeddings = []
+        	for photo in person.iterdir():
+            		if photo.suffix.lower() not in image_extensions:
+                		continue
+            		image = read_image(photo)
+            		if image is None:
+                		continue
+            		found = face_embeddings(image)
+            		if len(found) == 1:
+                		embeddings.append(found[0])
+        	if embeddings:
+           		known[person.name] = embeddings
+    	return known
+
+
+def identify(embedding, known):
+    	"""Return (name, score) for the best match, or (None, score) if too weak."""
+    	best_name, best_score = None, -1.0
+    	for name, references in known.items():
+        	for reference in references:
+            		score = _recognizer.match(
+            		    embedding, reference, cv2.FaceRecognizerSF_FR_COSINE
+           		)
+            		if score > best_score:
+                		best_name, best_score = name, score
+    	if best_score < match_threshold:
+        	return None, best_score
+    	return best_name, best_score
+
+def _unique_path(folder, filename):
+        """Return a path in the folder that doesn't overwrite an existing file."""
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / filename
+        stem, suffix = Path(filename).stem, Path(filename).suffix
+        counter = 1
+        while path.exists():
+                path = folder / f"{stem}_{counter}{suffix}"
+                counter += 1
+        return path
+
+
+def sort_photo(filename, data, known, run_dir):
+        """Save a photo into the folder of each person in it. Returns the folders used."""
+        filename = Path(filename).name
+        image = decode_image(data)
+
+        if image is None:
+                folders = [unreadable_folder]
+        else:
+                embeddings = face_embeddings(image)
+                if not embeddings:
+                        folders = [no_faces_folder]
+                else:
+                        names = {identify(e, known)[0] for e in embeddings}
+                        names.discard(None)
+                        folders = sorted(names) or [unmatched_folder]
+
+        for folder in folders:
+                _unique_path(run_dir / folder, filename).write_bytes(data)
+        return folders
+
+
+def new_run_dir():
+        run_dir = output_dir / datetime.now().strftime("%Y-%m-%d_%H%M%S")
+        run_dir.mkdir(parents=True)
+        return run_dir
+
+
+def zip_folder(folder):
+        """Return the bytes of a zip file holding everything in the folder."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+                for file in sorted(folder.iterdir()):
+                        archive.write(file, arcname=file.name)
+        return buffer.getvalue()
