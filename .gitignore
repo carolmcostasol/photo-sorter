@@ -5,3 +5,4 @@ people/
 __pycache__/
 
 models/
+test_photos/
