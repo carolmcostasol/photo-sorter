@@ -2,12 +2,15 @@ import io
 import zipfile
 from datetime import datetime
 from pathlib import Path
-
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
 import cv2
 import numpy as np
 
+register_heif_opener()
+
 people_dir = Path("people")
-image_extensions = {".jpg", ".jpeg", ".png"}
+image_extensions = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
 
 model_path = Path("models/face_detection_yunet_2023mar.onnx")
 max_side = 1280
@@ -52,12 +55,22 @@ def clean_name(raw):
 	name = "".join(c for c in raw if c.isalpha() or c in " -'").strip()
 	return " ".join(name.split())
 
-def decode_image(data):
-    	"""Turn uploaded bytes into a shrunk image, or None if unreadable."""
-    	array = np.frombuffer(data, dtype=np.uint8)
-    	image = cv2.imdecode(array, cv2.IMREAD_COLOR)
-    	return None if image is None else _shrink(image)
+def _decode_with_pillow(data):
+        """Fallback for formats OpenCV can't read, like HEIC."""
+        try:
+                picture = Image.open(io.BytesIO(data))
+                picture = ImageOps.exif_transpose(picture).convert("RGB")
+        except Exception:
+                return None
+        return cv2.cvtColor(np.array(picture), cv2.COLOR_RGB2BGR)
 
+def decode_image(data):
+        """Turn uploaded bytes into a shrunk image, or None if unreadable."""
+        array = np.frombuffer(data, dtype=np.uint8)
+        image = cv2.imdecode(array, cv2.IMREAD_COLOR)
+        if image is None:
+                image = _decode_with_pillow(data)
+        return None if image is None else _shrink(image)
 
 def count_faces(data):
     	image = decode_image(data)
@@ -90,9 +103,8 @@ def list_people():
 	return result
 
 def read_image(path):
-    	"""Open an image file and shrink it. Returns None if unreadable."""
-    	image = cv2.imread(str(path))
-    	return None if image is None else _shrink(image)
+        """Open an image file and shrink it. Returns None if unreadable."""
+        return decode_image(Path(path).read_bytes())
 
 
 def face_embeddings(image):
@@ -126,20 +138,21 @@ def load_known_people():
            		known[person.name] = embeddings
     	return known
 
-
-def identify(embedding, known):
-    	"""Return (name, score) for the best match, or (None, score) if too weak."""
-    	best_name, best_score = None, -1.0
-    	for name, references in known.items():
-        	for reference in references:
-            		score = _recognizer.match(
-            		    embedding, reference, cv2.FaceRecognizerSF_FR_COSINE
-           		)
-            		if score > best_score:
-                		best_name, best_score = name, score
-    	if best_score < match_threshold:
-        	return None, best_score
-    	return best_name, best_score
+def identify(embedding, known, threshold=None):
+        """Return (name, score) for the best match, or (None, score) if too weak."""
+        if threshold is None:
+                threshold = match_threshold
+        best_name, best_score = None, -1.0
+        for name, references in known.items():
+                for reference in references:
+                        score = _recognizer.match(
+                                embedding, reference, cv2.FaceRecognizerSF_FR_COSINE
+                        )
+                        if score > best_score:
+                                best_name, best_score = name, score
+        if best_score < threshold:
+                return None, best_score
+        return best_name, best_score
 
 def _unique_path(folder, filename):
         """Return a path in the folder that doesn't overwrite an existing file."""
