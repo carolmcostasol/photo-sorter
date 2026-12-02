@@ -25,10 +25,11 @@ for folder in sorted(test_dir.iterdir()):
                         continue
                 image = read_image(photo)
                 embeddings = face_embeddings(image) if image is not None else []
-                if len(embeddings) != 1:
+             	if len(embeddings) != 1:
                         skipped += 1
-                        continue
-                name, score = identify(embeddings[0], known, threshold=-1.0)
+                        print(f"skipped {photo} ({len(embeddings)} faces)")
+                	continue
+		name, score = identify(embeddings[0], known, threshold=-1.0)
                 samples.append((truth, name, score))
 
 print(f"Photos used: {len(samples)} (skipped {skipped}: not exactly one face)")
