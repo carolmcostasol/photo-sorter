@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 from core import (
@@ -8,14 +9,15 @@ from core import (
         read_image,
 )
 
-test_dir = Path("test_photos")
+test_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("test_photos")
 stranger_folder = "strangers"
 thresholds = [0.25, 0.30, 0.363, 0.40, 0.45, 0.50]
+report_threshold = 0.40
 
 known = load_known_people()
 
 samples = []
-skipped = 0
+skipped = []
 for folder in sorted(test_dir.iterdir()):
         if not folder.is_dir():
                 continue
@@ -26,27 +28,38 @@ for folder in sorted(test_dir.iterdir()):
                 image = read_image(photo)
                 embeddings = face_embeddings(image) if image is not None else []
                 if len(embeddings) != 1:
-                        skipped += 1
-                        print(f"skipped {photo} ({len(embeddings)} faces)")
+                        skipped.append((photo, len(embeddings)))
                         continue
                 name, score = identify(embeddings[0], known, threshold=-1.0)
-                samples.append((truth, name, score))
+                samples.append((photo, truth, name, score))
 
-print(f"Photos used: {len(samples)} (skipped {skipped}: not exactly one face)")
+def outcome(truth, name, score, threshold):
+        predicted = name if score >= threshold else None
+        if truth is None:
+                return "correct" if predicted is None else "false match"
+        if predicted is None:
+                return "missed"
+        return "correct" if predicted == truth else "wrong person"
+
+
+print(f"Test folder: {test_dir}")
+print(f"Photos used: {len(samples)} (skipped {len(skipped)}: not exactly one face)")
+for photo, faces in skipped:
+        print(f"  skipped {photo} ({faces} faces)")
+
+print()
 print(f"{'threshold':>9} {'correct':>8} {'wrong person':>13} {'missed':>7} {'false match':>12}")
 for threshold in thresholds:
-        correct = wrong = missed = false_match = 0
-        for truth, name, score in samples:
-                predicted = name if score >= threshold else None
-                if truth is None:
-                        if predicted is None:
-                                correct += 1
-                        else:
-                                false_match += 1
-                elif predicted is None:
-                        missed += 1
-                elif predicted == truth:
-                        correct += 1
-                else:
-                        wrong += 1
-        print(f"{threshold:>9} {correct:>8} {wrong:>13} {missed:>7} {false_match:>12}")
+        counts = {"correct": 0, "wrong person": 0, "missed": 0, "false match": 0}
+        for photo, truth, name, score in samples:
+                counts[outcome(truth, name, score, threshold)] += 1
+        print(
+                f"{threshold:>9} {counts['correct']:>8} {counts['wrong person']:>13} "
+                f"{counts['missed']:>7} {counts['false match']:>12}"
+        )
+
+print(f"\nPhotos that were not correct at threshold {report_threshold}:")
+for photo, truth, name, score in samples:
+        result = outcome(truth, name, score, report_threshold)
+        if result != "correct":
+                print(f"  {result}: {photo} (truth: {truth or 'stranger'}, best guess: {name}, score {score:.2f})")
