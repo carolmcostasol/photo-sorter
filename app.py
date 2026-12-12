@@ -9,10 +9,10 @@ from core import (
         new_run_dir,
         sort_photo,
         zip_folder,
-	get_email,
-	is_valid_email,
-	save_email,
-	send_photos,
+        get_email,
+        is_valid_email,
+        save_email,
+        send_photos,
 )
 
 st.title("Photo Sorter")
@@ -20,9 +20,9 @@ st.header("Add a person")
 
 raw_name = st.text_input("Full name (first and last)")
 uploaded = st.file_uploader(
-	"Photos of this person (one face per photo)",
-	type=["jpg", "jpeg", "png", "heic", "heif"],
-	accept_multiple_files=True,
+        "Photos of this person (one face per photo)",
+        type=["jpg", "jpeg", "png", "heic", "heif"],
+        accept_multiple_files=True,
 )
 
 raw_email = st.text_input("Email (optional, so they can receive their photos)")
@@ -76,7 +76,7 @@ if st.button("Sort photos"):
                 else:
                         run_dir = new_run_dir()
                         st.session_state["run_dir"] = str(run_dir)
-			progress = st.progress(0.0)
+                        progress = st.progress(0.0)
                         for i, file in enumerate(event_photos, 1):
                                 sort_photo(file.name, file.getvalue(), known, run_dir)
                                 progress.progress(i / len(event_photos))
@@ -94,7 +94,8 @@ if "results" in st.session_state:
                         data=zip_bytes,
                         file_name=f"{folder_name}.zip",
                         key=f"zip_{folder_name}",
-	st.subheader("Send by email")
+		)
+        st.subheader("Send by email")
         st.caption("Look through each folder first. A wrong match would send a photo to the wrong person.")
         run_dir = Path(st.session_state["run_dir"])
         recipients = [name for name in st.session_state["results"] if get_email(name)]
@@ -107,4 +108,3 @@ if "results" in st.session_state:
                                 st.success(message)
                         else:
                                 st.error(message)
-                )
