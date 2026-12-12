@@ -6,10 +6,20 @@ from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 import cv2
 import numpy as np
+import json
+import mimetypes
+import os
+import re
+import smtplib
+from email.message import EmailMessage
+from dotenv import load_dotenv
 
+load_dotenv()
 register_heif_opener()
 
 people_dir = Path("people")
+emails_file = people_dir / "emails.json"
+max_email_bytes = 20 * 1024 * 1024
 image_extensions = {".jpg", ".jpeg", ".png", ".heic", ".heif"}
 
 model_path = Path("models/face_detection_yunet_2023mar.onnx")
@@ -200,3 +210,82 @@ def zip_folder(folder):
                 for file in sorted(folder.iterdir()):
                         archive.write(file, arcname=file.name)
         return buffer.getvalue()
+
+def is_valid_email(address):
+        """Rough check that the text looks like name@site.tld."""
+        return re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", address.strip()) is not None
+
+
+def _load_emails():
+        if not emails_file.exists():
+                return {}
+        return json.loads(emails_file.read_text())
+
+
+def save_email(name, address):
+        people_dir.mkdir(exist_ok=True)
+        emails = _load_emails()
+        emails[name] = address.strip()
+        emails_file.write_text(json.dumps(emails, indent=2))
+
+
+def get_email(name):
+        return _load_emails().get(name)
+
+
+def _batches(files, limit):
+        """Group files into lists whose total size stays under the limit."""
+        batches, batch, size = [], [], 0
+        for file in files:
+                file_size = file.stat().st_size
+                if batch and size + file_size > limit:
+                        batches.append(batch)
+                        batch, size = [], 0
+                batch.append(file)
+                size += file_size
+        if batch:
+                batches.append(batch)
+        return batches
+
+
+def send_photos(name, folder):
+        """Email every photo in the folder to the person. Returns (ok, message)."""
+        address = get_email(name)
+        if not address:
+                return False, "no email address on file."
+        sender = os.environ.get("EMAIL_ADDRESS")
+        password = os.environ.get("EMAIL_PASSWORD")
+        host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+        if not sender or not password:
+                return False, "email isn't set up (see the README)."
+
+        files = sorted(f for f in folder.iterdir() if f.is_file())
+        if not files:
+                return False, "no photos to send."
+        batches = _batches(files, max_email_bytes)
+
+        try:
+                with smtplib.SMTP_SSL(host, 465) as server:
+                        server.login(sender, password)
+                        for number, batch in enumerate(batches, 1):
+                                message = EmailMessage()
+                                message["From"] = sender
+                                message["To"] = address
+                                message["Subject"] = f"Your photos ({number} of {len(batches)})"
+                                message.set_content(
+                                        f"Hi {name.split()[0]}, here are your photos "
+                                        f"({len(batch)} attached)."
+                                )
+                                for file in batch:
+                                        mime = mimetypes.guess_type(file.name)[0]
+                                        maintype, subtype = (mime or "application/octet-stream").split("/")
+                                        message.add_attachment(
+                                                file.read_bytes(),
+                                                maintype=maintype,
+                                                subtype=subtype,
+                                                filename=file.name,
+                                        )
+                                server.send_message(message)
+        except (smtplib.SMTPException, OSError) as error:
+                return False, f"couldn't send: {error}"
+        return True, f"sent {len(files)} photo(s) in {len(batches)} email(s) to {address}."

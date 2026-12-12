@@ -1,7 +1,7 @@
 import cv2
 import numpy as np
 
-from core import clean_name, count_faces, sort_photo
+from core import clean_name, count_faces, sort_photo, _batches, is_valid_email
 
 
 def blank_jpeg():
@@ -39,3 +39,18 @@ def test_sort_photo_unreadable(tmp_path):
 def test_sort_photo_no_faces(tmp_path):
         folders = sort_photo("blank.jpg", blank_jpeg(), {}, tmp_path)
         assert folders == ["no_faces"]
+
+def test_valid_and_invalid_emails():
+        assert is_valid_email("carol@example.com")
+        assert not is_valid_email("carol@example")
+        assert not is_valid_email("carol example.com")
+
+
+def test_batches_split_by_size(tmp_path):
+        files = []
+        for i in range(3):
+                path = tmp_path / f"{i}.jpg"
+                path.write_bytes(b"x" * 600)
+                files.append(path)
+        assert [len(b) for b in _batches(files, 1000)] == [1, 1, 1]
+        assert [len(b) for b in _batches(files, 1300)] == [2, 1]

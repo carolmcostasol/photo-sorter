@@ -6,3 +6,5 @@ __pycache__/
 
 models/
 test_photos/
+.env
+.env
