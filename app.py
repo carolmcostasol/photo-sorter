@@ -94,7 +94,7 @@ if "results" in st.session_state:
                         data=zip_bytes,
                         file_name=f"{folder_name}.zip",
                         key=f"zip_{folder_name}",
-		)
+                )
         st.subheader("Send by email")
         st.caption("Look through each folder first. A wrong match would send a photo to the wrong person.")
         run_dir = Path(st.session_state["run_dir"])

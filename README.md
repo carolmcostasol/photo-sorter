@@ -249,6 +249,9 @@ Git-ignored (never committed): `people/`, `photos/`, `output/`,
 
 ## Limitations
 
+- **Look-alikes can score above the default threshold.** In my test, one
+  person's photo scored 0.38 against a different enrolled person, which would
+  have been a wrong match at OpenCV's default of 0.363 but not at 0.40.
 - **Hard photos get missed.** Strongly turned or tilted faces, heavy shadow,
   motion blur, sunglasses, and partial faces often score below the threshold
   and land in `unmatched`. That is by design, since lowering the threshold would
@@ -299,3 +302,6 @@ uploaded anywhere by this app, and the repository ignores `people/`, `photos/`,
 Face detection (YuNet) and recognition (SFace) models come from the
 [OpenCV Zoo](https://github.com/opencv/opencv_zoo); see that repository for
 their licenses.
+- **Look-alikes can score above the default threshold.** In my test, one
+  person's photo scored 0.38 against a different enrolled person, which would
+  have been a wrong match at OpenCV's default of 0.363 but not at 0.40.

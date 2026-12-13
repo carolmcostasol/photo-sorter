@@ -33,6 +33,11 @@ for folder in sorted(test_dir.iterdir()):
                 name, score = identify(embeddings[0], known, threshold=-1.0)
                 samples.append((photo, truth, name, score))
 
+leaks = [photo for photo, truth, name, score in samples if score > 0.99]
+if leaks:
+        print(f"WARNING: {len(leaks)} test photos score above 0.99, so they are probably also reference photos:")
+        for photo in leaks:
+                print(f"  {photo}")
 def outcome(truth, name, score, threshold):
         predicted = name if score >= threshold else None
         if truth is None:
@@ -44,6 +49,8 @@ def outcome(truth, name, score, threshold):
 
 print(f"Test folder: {test_dir}")
 print(f"Photos used: {len(samples)} (skipped {len(skipped)}: not exactly one face)")
+print(f"  of which {sum(1 for s in samples if s[1] is None)} are strangers")
+
 for photo, faces in skipped:
         print(f"  skipped {photo} ({faces} faces)")
 
