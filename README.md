@@ -266,8 +266,9 @@ Git-ignored (never committed): `people/`, `photos/`, `output/`,
   and tested on the same photos (see Results).
 - **Everything runs in memory per batch**, so very large batches (thousands of
   photos) may be slow or use a lot of memory.
-- **People who look alike**, such as relatives, are the most likely to be
-  confused with each other.
+- **Look-alikes can score above the default threshold.** In my test, one
+  person's photo scored 0.38 against a different enrolled person, which would
+  have been a wrong match at OpenCV's default of 0.363 but not at 0.40.
 - HEIC photos are sorted as HEIC files (originals are copied unchanged), and
   some recipients can't open HEIC.
 
@@ -302,6 +303,3 @@ uploaded anywhere by this app, and the repository ignores `people/`, `photos/`,
 Face detection (YuNet) and recognition (SFace) models come from the
 [OpenCV Zoo](https://github.com/opencv/opencv_zoo); see that repository for
 their licenses.
-- **Look-alikes can score above the default threshold.** In my test, one
-  person's photo scored 0.38 against a different enrolled person, which would
-  have been a wrong match at OpenCV's default of 0.363 but not at 0.40.
